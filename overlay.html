@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+
+<style>
+
+*{
+  margin:0;
+  padding:0;
+  box-sizing:border-box;
+}
+
+html,
+body{
+  width:100%;
+  height:100%;
+
+  overflow:hidden;
+
+  background:transparent !important;
+
+  pointer-events:none;
+  user-select:none;
+
+  font-family:'Comic Sans MS', cursive, sans-serif;
+}
+
+#root{
+  position:fixed;
+  inset:0;
+}
+
+#msgs{
+  position:absolute;
+
+  top:20px;
+  right:20px;
+
+  width:700px;
+
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+}
+
+/* positions */
+
+#msgs.top-right{
+  top:20px;
+  right:20px;
+}
+
+#msgs.top-left{
+  top:20px;
+  left:20px;
+}
+
+#msgs.bottom-right{
+  bottom:20px;
+  right:20px;
+
+  flex-direction:column-reverse;
+}
+
+#msgs.bottom-left{
+  bottom:20px;
+  left:20px;
+
+  flex-direction:column-reverse;
+}
+
+/* ───────────────────────────── */
+/* CARD */
+/* ───────────────────────────── */
+
+.card{
+
+  width:100%;
+
+  background:transparent;
+
+  padding:10px;
+
+  animation:cardIn .25s ease;
+}
+
+.card.exit{
+  animation:cardOut .25s ease forwards;
+}
+
+/* animation */
+
+@keyframes cardIn{
+
+  from{
+    opacity:0;
+
+    transform:
+      translateX(40px)
+      scale(.95);
+  }
+
+  to{
+    opacity:1;
+
+    transform:
+      translateX(0)
+      scale(1);
+  }
+}
+
+@keyframes cardOut{
+
+  from{
+    opacity:1;
+    transform:translateX(0);
+  }
+
+  to{
+    opacity:0;
+
+    transform:
+      translateX(50px)
+      scale(.9);
+  }
+}
+
+/* ───────────────────────────── */
+/* HEADER */
+/* ───────────────────────────── */
+
+.card-header{
+
+  display:flex;
+  align-items:center;
+
+  gap:16px;
+
+  margin-bottom:10px;
+}
+
+.avatar{
+
+  width:74px;
+  height:74px;
+
+  border-radius:50%;
+
+  object-fit:cover;
+
+  flex-shrink:0;
+}
+
+.author{
+
+  color:white;
+
+  font-size:32px;
+  font-weight:700;
+
+  text-shadow:
+    0 3px 15px rgba(0,0,0,0.75);
+}
+
+/* ───────────────────────────── */
+/* MESSAGE */
+/* ───────────────────────────── */
+
+.card-text{
+
+  color:white;
+
+  font-size:42px;
+
+  line-height:1.4;
+
+  word-break:break-word;
+
+  white-space:pre-wrap;
+
+  text-shadow:
+    0 3px 18px rgba(0,0,0,0.8);
+}
+
+/* ───────────────────────────── */
+/* IMAGE / VIDEO */
+/* ───────────────────────────── */
+
+.card-img,
+.card-video{
+
+  width:100%;
+
+  margin-top:14px;
+
+  border-radius:20px;
+
+  max-height:520px;
+
+  object-fit:cover;
+
+  display:block;
+}
+
+</style>
+</head>
+
+<body>
+
+<div id="root">
+  <div id="msgs" class="top-right"></div>
+</div>
+
+<script>
+
+const msgs =
+  document.getElementById('msgs');
+
+const MAX_CARDS = 5;
+
+function esc(str){
+
+  return String(str || '')
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;');
+}
+
+function updatePos(pos){
+
+  msgs.className = pos;
+}
+
+function removeCard(card){
+
+  if(card._removed) return;
+
+  card._removed = true;
+
+  card.classList.add('exit');
+
+  card.addEventListener(
+    'animationend',
+    () => card.remove(),
+    { once:true }
+  );
+}
+
+function showCard(data){
+
+  const {
+    message:msg,
+    duration,
+    opacity,
+    muteVideos
+  } = data;
+
+  while(msgs.children.length >= MAX_CARDS){
+
+    removeCard(
+      msgs.children[0]
+    );
+  }
+
+  const card =
+    document.createElement('div');
+
+  card.className = 'card';
+
+  card.style.opacity =
+    opacity != null
+      ? opacity
+      : 1;
+
+  let html = `
+
+    <div class="card-header">
+
+      <img
+        class="avatar"
+        src="${esc(msg.avatar)}"
+        alt=""
+      />
+
+      <div class="author">
+        ${esc(msg.author || 'Utilisateur')}
+      </div>
+
+    </div>
+  `;
+
+  if(msg.content){
+
+    html += `
+      <div class="card-text">
+        ${esc(msg.content)}
+      </div>
+    `;
+  }
+
+  (msg.attachments || []).forEach(att => {
+
+    if(att.type === 'image'){
+
+      html += `
+        <img
+          class="card-img"
+          src="${esc(att.url)}"
+        />
+      `;
+    }
+
+    else if(att.type === 'video'){
+
+      const muted =
+        muteVideos
+          ? 'muted'
+          : '';
+
+      html += `
+        <video
+          class="card-video"
+          src="${esc(att.url)}"
+          autoplay
+          playsinline
+          controls
+          ${muted}
+        ></video>
+      `;
+    }
+  });
+
+  card.innerHTML = html;
+
+  msgs.appendChild(card);
+
+  setTimeout(
+    () => removeCard(card),
+    duration
+  );
+}
+
+window.api.onOverlayMessage((data) => {
+
+  updatePos(
+    data.position || 'top-right'
+  );
+
+  showCard(data);
+});
+
+</script>
+
+</body>
+</html>
