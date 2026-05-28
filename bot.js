@@ -52,15 +52,34 @@ async function start(token, channelId, onMessage) {
         attachments: []
       };
 
+      // Dédup : un même média peut venir du texte ET d'un embed Discord
+      const seenUrls = new Set();
+      const pushMedia = (att) => {
+        if (!att || !att.url || seenUrls.has(att.url)) return;
+        seenUrls.add(att.url);
+        msg.attachments.push(att);
+      };
+
       // Fichiers directement attachés (drag/drop, paste d'image)
       for (const [, att] of message.attachments) {
         const ct = att.contentType || '';
         const url = att.url;
 
         if (ct.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp)(\?|$)/i.test(url)) {
-          msg.attachments.push({ type: 'image', url });
+          pushMedia({ type: 'image', url });
         } else if (ct.startsWith('video/') || /\.(mp4|webm|mov)(\?|$)/i.test(url)) {
-          msg.attachments.push({ type: 'video', url });
+          pushMedia({ type: 'video', url });
+        }
+      }
+
+      // Liens média collés en texte (ex. media.discordapp.net/.../x.gif).
+      // Discord ne génère pas toujours d'embed pour ces liens déjà proxifiés,
+      // donc on parse l'URL du contenu directement.
+      for (const url of msg.content.match(/https?:\/\/\S+/gi) || []) {
+        if (/\.(jpg|jpeg|png|gif|webp|avif)(\?|$)/i.test(url)) {
+          pushMedia({ type: 'image', url });
+        } else if (/\.(mp4|webm|mov)(\?|$)/i.test(url)) {
+          pushMedia({ type: 'video', url });
         }
       }
 
@@ -75,23 +94,28 @@ async function start(token, channelId, onMessage) {
 
         if (vurl) {
           // GIF Tenor / vidéo embed → on boucle si c'est un gifv
-          msg.attachments.push({
+          pushMedia({
             type: 'video',
             url: vurl,
             loop: type === 'gifv'
           });
         } else if (iurl) {
-          msg.attachments.push({ type: 'image', url: iurl });
+          pushMedia({ type: 'image', url: iurl });
         } else if (turl) {
-          msg.attachments.push({ type: 'image', url: turl });
+          pushMedia({ type: 'image', url: turl });
         }
       }
 
-      // Si le contenu n'est qu'un lien transformé en embed, on le nettoie
-      if (msg.attachments.length > 0 && msg.content) {
-        if (/^(\s*https?:\/\/\S+\s*)+$/i.test(msg.content)) {
-          msg.content = '';
-        }
+      // On n'affiche que les messages qui contiennent un média
+      if (msg.attachments.length === 0) return;
+
+      // On retire les URLs du texte (le média est déjà affiché à part) mais on
+      // garde le commentaire de l'utilisateur, ex. "nathan c pas bien de feed".
+      if (msg.content) {
+        msg.content = msg.content
+          .replace(/https?:\/\/\S+/gi, '')
+          .replace(/[ \t]{2,}/g, ' ')
+          .trim();
       }
 
       onMessage(msg);
@@ -119,8 +143,11 @@ async function start(token, channelId, onMessage) {
       const hasUrl = /https?:\/\/\S+/i.test(message.content);
       const hasEmbed = message.embeds.length > 0;
       const hasAttachment = message.attachments.size > 0;
+      // Lien média direct dans le texte → pas besoin d'attendre un embed
+      const hasDirectMedia =
+        /https?:\/\/\S+\.(jpg|jpeg|png|gif|webp|avif|mp4|webm|mov)(\?|\s|$)/i.test(message.content);
 
-      if (hasUrl && !hasEmbed && !hasAttachment) {
+      if (hasUrl && !hasEmbed && !hasAttachment && !hasDirectMedia) {
         const timer = setTimeout(() => flush(message), 3000);
         pendingEmbeds.set(message.id, { timer, message });
         return;
