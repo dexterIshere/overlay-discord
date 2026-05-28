@@ -83,26 +83,21 @@ async function start(token, channelId, onMessage) {
         }
       }
 
-      // Embeds (Tenor/Giphy GIF, liens d'image/vidéo collés). En discord.js v14
-      // le type est dans embed.data.type. On préfère se baser sur la présence
-      // d'un média plutôt que sur le type, plus robuste.
+      // Embeds. On ne garde QUE les embeds média (Tenor/Giphy = gifv, image,
+      // vidéo). Les embeds de type link/article/rich (prévisualisation de site,
+      // YouTube, article…) ont une vignette mais ce ne sont PAS des médias :
+      // on les ignore pour ne pas afficher de simples liens.
       for (const embed of message.embeds) {
         const type = embed.data?.type || embed.type || '';
         const vurl = embed.video?.url || embed.video?.proxyURL;
         const iurl = embed.image?.url || embed.image?.proxyURL;
         const turl = embed.thumbnail?.url || embed.thumbnail?.proxyURL;
 
-        if (vurl) {
-          // GIF Tenor / vidéo embed → on boucle si c'est un gifv
-          pushMedia({
-            type: 'video',
-            url: vurl,
-            loop: type === 'gifv'
-          });
-        } else if (iurl) {
-          pushMedia({ type: 'image', url: iurl });
-        } else if (turl) {
-          pushMedia({ type: 'image', url: turl });
+        if (type === 'gifv' || type === 'video') {
+          if (vurl) pushMedia({ type: 'video', url: vurl, loop: type === 'gifv' });
+        } else if (type === 'image') {
+          if (iurl) pushMedia({ type: 'image', url: iurl });
+          else if (turl) pushMedia({ type: 'image', url: turl });
         }
       }
 
