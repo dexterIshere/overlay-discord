@@ -418,6 +418,79 @@
       padding: 1px 5px;
       margin-left: 4px;
     }
+
+    /* ── Updater ─────────────────────────────────── */
+
+    .update-bar {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px;
+      background: rgba(88,101,242,0.1);
+      border-top: 1px solid rgba(88,101,242,0.25);
+      border-bottom: 1px solid rgba(88,101,242,0.25);
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+
+    .update-bar.show { display: flex; }
+
+    .update-bar.ready {
+      background: rgba(59,165,92,0.1);
+      border-color: rgba(59,165,92,0.25);
+    }
+
+    .update-bar.error {
+      background: rgba(237,66,69,0.08);
+      border-color: rgba(237,66,69,0.2);
+    }
+
+    .update-icon { font-size: 15px; flex-shrink: 0; }
+
+    .update-text { flex: 1; color: var(--text); line-height: 1.4; }
+    .update-text strong { color: #a5b4fc; }
+
+    .update-prog {
+      width: 100%;
+      height: 3px;
+      background: rgba(88,101,242,0.2);
+      border-radius: 3px;
+      overflow: hidden;
+      margin-top: 5px;
+    }
+
+    .update-prog-bar {
+      height: 100%;
+      background: var(--accent);
+      border-radius: 3px;
+      transition: width 0.3s ease;
+      width: 0%;
+    }
+
+    .btn-update {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 11px;
+      font-weight: 700;
+      font-family: 'Syne', sans-serif;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background 0.15s;
+    }
+
+    .btn-update:hover { background: #4752c4; }
+
+    .version-tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      color: rgba(114,118,125,0.4);
+      margin-left: auto;
+      padding: 2px 0;
+    }
   </style>
 </head>
 <body>
@@ -438,6 +511,21 @@
         <span id="statusLabel">Hors ligne</span>
       </div>
     </header>
+
+    <!-- ── Barre de mise à jour ───────────────────── -->
+    <div class="update-bar" id="updateBar">
+      <span class="update-icon" id="updateIcon">🔄</span>
+      <div style="flex:1">
+        <div id="updateMsg">Vérification des mises à jour…</div>
+        <div class="update-prog" id="updateProgWrap" style="display:none">
+          <div class="update-prog-bar" id="updateProgBar"></div>
+        </div>
+      </div>
+      <button class="btn-update" id="btnInstall" style="display:none">
+        Redémarrer
+      </button>
+      <span class="version-tag" id="versionTag"></span>
+    </div>
 
     <!-- ── Body ───────────────────────────────────── -->
     <div class="body">
@@ -733,6 +821,68 @@
     $('btnClear').addEventListener('click', () => {
       logEl.querySelectorAll('.log-item').forEach(el => el.remove());
       logEmpty.style.display = '';
+    });
+
+    // ── Auto-updater ─────────────────────────────────
+
+    const updateBar      = $('updateBar');
+    const updateIcon     = $('updateIcon');
+    const updateMsg      = $('updateMsg');
+    const updateProgWrap = $('updateProgWrap');
+    const updateProgBar  = $('updateProgBar');
+    const btnInstall     = $('btnInstall');
+    const versionTag     = $('versionTag');
+
+    function formatBytes(bytes) {
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' Ko';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' Mo';
+    }
+
+    // Afficher la version actuelle au démarrage
+    window.api.updaterVersion().then(v => {
+      versionTag.textContent = 'v' + v;
+    });
+
+    // Mise à jour disponible → téléchargement automatique en fond
+    window.api.onUpdaterAvailable((info) => {
+      updateBar.className = 'update-bar show';
+      updateIcon.textContent = '⬇️';
+      updateMsg.innerHTML = `Mise à jour <strong>v${info.version}</strong> en téléchargement…`;
+      updateProgWrap.style.display = '';
+    });
+
+    // À jour
+    window.api.onUpdaterUpToDate((info) => {
+      // Rien à afficher, on reste discret
+    });
+
+    // Progression du téléchargement
+    window.api.onUpdaterProgress((p) => {
+      updateBar.className = 'update-bar show';
+      updateIcon.textContent = '⬇️';
+      updateMsg.innerHTML = `Téléchargement… <strong>${p.percent}%</strong> — ${formatBytes(p.bytesPerSecond)}/s`;
+      updateProgWrap.style.display = '';
+      updateProgBar.style.width = p.percent + '%';
+    });
+
+    // Prêt à installer
+    window.api.onUpdaterDownloaded((info) => {
+      updateBar.className = 'update-bar show ready';
+      updateIcon.textContent = '✅';
+      updateMsg.innerHTML = `<strong>v${info.version}</strong> prête — redémarre pour appliquer`;
+      updateProgWrap.style.display = 'none';
+      btnInstall.style.display = '';
+    });
+
+    // Erreur
+    window.api.onUpdaterError((e) => {
+      console.warn('[Updater]', e.message);
+      // Silencieux — pas d'affichage d'erreur pour ne pas perturber
+    });
+
+    // Bouton redémarrer
+    $('btnInstall').addEventListener('click', () => {
+      window.api.updaterInstall();
     });
 
     // ── Écoutes ─────────────────────────────────────

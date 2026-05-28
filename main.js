@@ -1,11 +1,91 @@
-const { app, BrowserWindow, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const bot = require('./bot');
+const { autoUpdater } = require('electron-updater');
 
 let overlayWindow = null;
 let configWindow = null;
 let connected = false;
+
+// ─── Auto-updater setup ───────────────────────────────────────────────────────
+
+function setupAutoUpdater() {
+  // Pas de popup automatique, on gère tout manuellement
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  // Vérifie silencieusement au démarrage (après 3s pour laisser l'app se charger)
+  setTimeout(() => {
+    autoUpdater.checkForUpdates().catch(() => {});
+  }, 3000);
+
+  // Mise à jour disponible → notifier l'interface
+  autoUpdater.on('update-available', (info) => {
+    if (configWindow && !configWindow.isDestroyed()) {
+      configWindow.webContents.send('updater:available', {
+        version: info.version,
+        releaseDate: info.releaseDate
+      });
+    }
+  });
+
+  // Pas de mise à jour
+  autoUpdater.on('update-not-available', () => {
+    if (configWindow && !configWindow.isDestroyed()) {
+      configWindow.webContents.send('updater:up-to-date', {
+        version: app.getVersion()
+      });
+    }
+  });
+
+  // Progression du téléchargement
+  autoUpdater.on('download-progress', (progress) => {
+    if (configWindow && !configWindow.isDestroyed()) {
+      configWindow.webContents.send('updater:progress', {
+        percent: Math.round(progress.percent),
+        transferred: progress.transferred,
+        total: progress.total,
+        bytesPerSecond: progress.bytesPerSecond
+      });
+    }
+  });
+
+  // Téléchargement terminé → demander confirmation de redémarrage
+  autoUpdater.on('update-downloaded', (info) => {
+    if (configWindow && !configWindow.isDestroyed()) {
+      configWindow.webContents.send('updater:downloaded', {
+        version: info.version
+      });
+    }
+  });
+
+  // Erreur de mise à jour (réseau, GitHub indisponible…)
+  autoUpdater.on('error', (err) => {
+    console.error('[Updater] Erreur:', err.message);
+    if (configWindow && !configWindow.isDestroyed()) {
+      configWindow.webContents.send('updater:error', { message: err.message });
+    }
+  });
+}
+
+// IPC : l'utilisateur clique "Redémarrer maintenant"
+ipcMain.handle('updater:install', () => {
+  autoUpdater.quitAndInstall();
+});
+
+// IPC : vérification manuelle
+ipcMain.handle('updater:check', async () => {
+  try {
+    await autoUpdater.checkForUpdates();
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+
+// IPC : version actuelle
+ipcMain.handle('updater:version', () => app.getVersion());
 
 // ─── Config persistence ───────────────────────────────────────────────────────
 
@@ -149,6 +229,7 @@ app.whenReady().then(() => {
   createOverlay();
   createConfigWindow();
   setupIPC();
+  setupAutoUpdater();
 });
 
 app.on('before-quit', async () => {
