@@ -24,11 +24,11 @@
     *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 
     html, body {
-      width: 100%; height: 100%;
+      width: 100%;
+      min-height: 100%;
       background: var(--bg0);
       color: var(--text);
       font-family: 'Syne', 'Segoe UI', sans-serif;
-      overflow: hidden;
     }
 
     /* ── Layout ─────────────────────────────────────── */
@@ -36,7 +36,7 @@
     .app {
       display: flex;
       flex-direction: column;
-      height: 100vh;
+      min-height: 100vh;
     }
 
     /* ── Header ─────────────────────────────────────── */
@@ -106,22 +106,21 @@
       50% { opacity: 0.3; }
     }
 
-    /* ── Body scroll ────────────────────────────────── */
+    /* ── Scroll du body ─────────────────────────────── */
 
     .body {
-      flex: 1;
-      overflow-y: auto;
+      flex: 1 0 auto;
       padding: 20px 24px;
       display: flex;
       flex-direction: column;
       gap: 16px;
     }
 
-    .body::-webkit-scrollbar { width: 4px; }
-    .body::-webkit-scrollbar-track { background: transparent; }
-    .body::-webkit-scrollbar-thumb { background: var(--bg3); border-radius: 4px; }
+    body::-webkit-scrollbar { width: 4px; }
+    body::-webkit-scrollbar-track { background: transparent; }
+    body::-webkit-scrollbar-thumb { background: var(--bg3); border-radius: 4px; }
 
-    /* ── Section cards ──────────────────────────────── */
+    /* ── Cartes de section ──────────────────────────── */
 
     .section {
       background: var(--bg1);
@@ -146,7 +145,7 @@
 
     .section-body { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
 
-    /* ── Form fields ────────────────────────────────── */
+    /* ── Champs du form ─────────────────────────────── */
 
     .field { display: flex; flex-direction: column; gap: 5px; }
 
@@ -230,7 +229,7 @@
       text-align: right;
     }
 
-    /* ── Inline rows ────────────────────────────────── */
+    /* ── Lignes inline ──────────────────────────────── */
 
     .row-2 {
       display: grid;
@@ -304,7 +303,7 @@
       cursor: not-allowed;
     }
 
-    /* ── Error banner ───────────────────────────────── */
+    /* ── Bannière d'erreur ──────────────────────────── */
 
     .error-banner {
       display: none;
@@ -660,7 +659,7 @@
     const durationVal = $('durationVal');
     const opacityVal  = $('opacityVal');
 
-    // ── Sliders live update ─────────────────────────
+    // ── Les sliders en live ─────────────────────────
 
     durationEl.addEventListener('input', () => {
       durationVal.textContent = durationEl.value + 's';
@@ -670,7 +669,7 @@
       opacityVal.textContent = opacityEl.value + '%';
     });
 
-    // ── Show/hide token ─────────────────────────────
+    // ── Afficher / cacher le token ──────────────────
 
     $('toggleToken').addEventListener('click', () => {
       tokenEl.type = tokenEl.type === 'password' ? 'text' : 'password';
@@ -703,7 +702,23 @@
       };
     }
 
-    // ── UI status ───────────────────────────────────
+    // ── Sauvegarde auto (debounce) ──────────────────
+
+    let saveTimer = null;
+    function autoSave() {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => {
+        window.api.saveConfig(getFormCfg());
+      }, 400);
+    }
+
+    [tokenEl, channelEl, durationEl, opacityEl, positionEl, muteEl]
+      .forEach(el => {
+        el.addEventListener('input', autoSave);
+        el.addEventListener('change', autoSave);
+      });
+
+    // ── Statut UI ───────────────────────────────────
 
     function setStatus(online) {
       connected = online;
@@ -808,7 +823,7 @@
         <div class="log-time">${formatTime(msg.timestamp)}</div>
       `;
 
-      // Garder max 30 entrées
+      // On garde 30 entrées max
       while (logEl.querySelectorAll('.log-item').length >= 30) {
         const first = logEl.querySelector('.log-item');
         if (first) first.remove();
@@ -838,12 +853,12 @@
       return (bytes / (1024 * 1024)).toFixed(1) + ' Mo';
     }
 
-    // Afficher la version actuelle au démarrage
+    // On affiche la version actuelle au lancement
     window.api.updaterVersion().then(v => {
       versionTag.textContent = 'v' + v;
     });
 
-    // Mise à jour disponible → téléchargement automatique en fond
+    // Y'a une update dispo → on la télécharge tout seul en fond
     window.api.onUpdaterAvailable((info) => {
       updateBar.className = 'update-bar show';
       updateIcon.textContent = '⬇️';
@@ -877,7 +892,7 @@
     // Erreur
     window.api.onUpdaterError((e) => {
       console.warn('[Updater]', e.message);
-      // Silencieux — pas d'affichage d'erreur pour ne pas perturber
+      // On reste discret — pas d'erreur affichée pour pas embêter l'utilisateur
     });
 
     // Bouton redémarrer
@@ -891,9 +906,14 @@
       addLogItem(msg);
     });
 
+    window.api.onBotState((s) => {
+      setStatus(!!s.connected);
+    });
+
     // ── Init ─────────────────────────────────────────
 
     loadCfg();
+    window.api.status().then((c) => setStatus(!!c)).catch(() => {});
   </script>
 </body>
 </html>

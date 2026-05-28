@@ -37,9 +37,23 @@ Après le build, dans le dossier `dist/` :
 
 ## ⚙️ Configuration (pour chaque utilisateur)
 
+Deux options :
+
+### Option A — Interface graphique
 1. Lancer l'app
 2. Renseigner le **Token du bot** et l'**ID du salon**
 3. Cliquer **Connecter**
+
+### Option B — Fichier `.env` (auto-connect au démarrage)
+Copier `.env.example` vers `.env` à la racine du projet (en dev) ou à côté de l'exécutable :
+
+```env
+DISCORD_TOKEN=ton_token_bot
+CHANNEL_ID=id_du_salon
+```
+
+Les variables d'environnement classiques (`DISCORD_TOKEN`, `CHANNEL_ID`) sont aussi prises en compte et ont priorité sur la config sauvegardée.
+
 4. Envoyer des messages/images/vidéos dans le salon Discord → apparaissent en overlay sur tous les écrans
 
 ---

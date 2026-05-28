@@ -14,10 +14,8 @@
 
 html,
 body{
-  width:100%;
-  height:100%;
-
-  overflow:hidden;
+  margin:0;
+  padding:0;
 
   background:transparent !important;
 
@@ -27,17 +25,11 @@ body{
   font-family:'Comic Sans MS', cursive, sans-serif;
 }
 
-#root{
-  position:fixed;
-  inset:0;
-}
+/* C'est main.js qui met la fenêtre à la taille pile de #msgs et qui la place
+   dans le coin d'écran choisi — du coup #msgs a juste besoin de dire sa largeur
+   et le sens d'empilement, pas de se positionner sur l'écran. */
 
 #msgs{
-  position:absolute;
-
-  top:20px;
-  right:20px;
-
   width:700px;
 
   display:flex;
@@ -45,34 +37,13 @@ body{
   gap:12px;
 }
 
-/* positions */
-
-#msgs.top-right{
-  top:20px;
-  right:20px;
-}
-
-#msgs.top-left{
-  top:20px;
-  left:20px;
-}
-
-#msgs.bottom-right{
-  bottom:20px;
-  right:20px;
-
-  flex-direction:column-reverse;
-}
-
+#msgs.bottom-right,
 #msgs.bottom-left{
-  bottom:20px;
-  left:20px;
-
   flex-direction:column-reverse;
 }
 
 /* ───────────────────────────── */
-/* CARD */
+/* LA CARTE */
 /* ───────────────────────────── */
 
 .card{
@@ -90,7 +61,7 @@ body{
   animation:cardOut .25s ease forwards;
 }
 
-/* animation */
+/* l'animation */
 
 @keyframes cardIn{
 
@@ -128,7 +99,7 @@ body{
 }
 
 /* ───────────────────────────── */
-/* HEADER */
+/* L'EN-TÊTE */
 /* ───────────────────────────── */
 
 .card-header{
@@ -165,7 +136,7 @@ body{
 }
 
 /* ───────────────────────────── */
-/* MESSAGE */
+/* LE MESSAGE */
 /* ───────────────────────────── */
 
 .card-text{
@@ -185,7 +156,7 @@ body{
 }
 
 /* ───────────────────────────── */
-/* IMAGE / VIDEO */
+/* IMAGE / VIDÉO */
 /* ───────────────────────────── */
 
 .card-img,
@@ -220,6 +191,8 @@ const msgs =
 
 const MAX_CARDS = 5;
 
+let currentPosition = 'top-right';
+
 function esc(str){
 
   return String(str || '')
@@ -231,7 +204,26 @@ function esc(str){
 
 function updatePos(pos){
 
+  currentPosition = pos;
   msgs.className = pos;
+}
+
+function notifySize(){
+
+  if(msgs.children.length === 0){
+    window.api.overlaySetContentSize({
+      width: 0, height: 0, position: currentPosition
+    });
+    return;
+  }
+
+  // scrollWidth/Height = la taille réelle du contenu, peu importe les contraintes du conteneur
+  const w = msgs.scrollWidth;
+  const h = msgs.scrollHeight;
+
+  window.api.overlaySetContentSize({
+    width: w, height: h, position: currentPosition
+  });
 }
 
 function removeCard(card){
@@ -244,7 +236,10 @@ function removeCard(card){
 
   card.addEventListener(
     'animationend',
-    () => card.remove(),
+    () => {
+      card.remove();
+      notifySize();
+    },
     { once:true }
   );
 }
@@ -315,10 +310,17 @@ function showCard(data){
 
     else if(att.type === 'video'){
 
+      // Les GIFs Tenor/Giphy sont des .mp4 → loop + muted + sans controls
+      // (sinon ça ressemble à un lecteur vidéo, pas à un GIF)
+      const isGif = att.loop === true;
+
       const muted =
-        muteVideos
+        (isGif || muteVideos)
           ? 'muted'
           : '';
+
+      const loop     = isGif ? 'loop'     : '';
+      const controls = isGif ? ''         : 'controls';
 
       html += `
         <video
@@ -326,7 +328,8 @@ function showCard(data){
           src="${esc(att.url)}"
           autoplay
           playsinline
-          controls
+          ${loop}
+          ${controls}
           ${muted}
         ></video>
       `;
@@ -336,6 +339,16 @@ function showCard(data){
   card.innerHTML = html;
 
   msgs.appendChild(card);
+
+  // On annonce la taille direct (les cartes avec juste du texte ont déjà leur taille finale)
+  notifySize();
+
+  // Les images/vidéos changent la hauteur de la carte une fois chargées → on re-annonce la taille
+  card.querySelectorAll('img, video').forEach((el) => {
+    el.addEventListener('load',           notifySize);
+    el.addEventListener('loadedmetadata', notifySize);
+    el.addEventListener('error',          notifySize);
+  });
 
   setTimeout(
     () => removeCard(card),

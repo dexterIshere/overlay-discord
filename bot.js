@@ -3,10 +3,10 @@ const { Client, GatewayIntentBits } = require('discord.js');
 let client = null;
 
 /**
- * Starts the Discord bot.
- * @param {string} token      - Bot token from Discord Developer Portal
- * @param {string} channelId  - Target channel ID to listen to
- * @param {Function} onMessage - Callback with parsed message object
+ * On démarre le bot Discord.
+ * @param {string} token      - Le token du bot (depuis le portail dev Discord)
+ * @param {string} channelId  - L'ID du salon qu'on veut écouter
+ * @param {Function} onMessage - On rappelle ça à chaque message reçu
  */
 async function start(token, channelId, onMessage) {
   if (client) {
@@ -39,7 +39,7 @@ async function start(token, channelId, onMessage) {
       console.error('[Bot] Erreur :', err.message);
     });
 
-    client.on('messageCreate', (message) => {
+    const handleMessage = (message) => {
       if (message.author.bot) return;
       if (message.channelId !== channelId) return;
 
@@ -52,6 +52,7 @@ async function start(token, channelId, onMessage) {
         attachments: []
       };
 
+      // Fichiers directement attachés (drag/drop, paste d'image)
       for (const [, att] of message.attachments) {
         const ct = att.contentType || '';
         const url = att.url;
@@ -63,8 +64,89 @@ async function start(token, channelId, onMessage) {
         }
       }
 
+      // Embeds (Tenor/Giphy GIF, liens d'image/vidéo collés). En discord.js v14
+      // le type est dans embed.data.type. On préfère se baser sur la présence
+      // d'un média plutôt que sur le type, plus robuste.
+      for (const embed of message.embeds) {
+        const type = embed.data?.type || embed.type || '';
+        const vurl = embed.video?.url || embed.video?.proxyURL;
+        const iurl = embed.image?.url || embed.image?.proxyURL;
+        const turl = embed.thumbnail?.url || embed.thumbnail?.proxyURL;
+
+        if (vurl) {
+          // GIF Tenor / vidéo embed → on boucle si c'est un gifv
+          msg.attachments.push({
+            type: 'video',
+            url: vurl,
+            loop: type === 'gifv'
+          });
+        } else if (iurl) {
+          msg.attachments.push({ type: 'image', url: iurl });
+        } else if (turl) {
+          msg.attachments.push({ type: 'image', url: turl });
+        }
+      }
+
+      // Si le contenu n'est qu'un lien transformé en embed, on le nettoie
+      if (msg.attachments.length > 0 && msg.content) {
+        if (/^(\s*https?:\/\/\S+\s*)+$/i.test(msg.content)) {
+          msg.content = '';
+        }
+      }
+
       onMessage(msg);
+    };
+
+    // Messages déjà affichés + timers d'attente d'embed en cours
+    const sentIds = new Set();
+    const pendingEmbeds = new Map(); // id → { timer, message }
+
+    function flush(message) {
+      if (sentIds.has(message.id)) return;
+      sentIds.add(message.id);
+      const pending = pendingEmbeds.get(message.id);
+      if (pending) {
+        clearTimeout(pending.timer);
+        pendingEmbeds.delete(message.id);
+      }
+      handleMessage(message);
+    }
+
+    client.on('messageCreate', (message) => {
+      if (message.author.bot) return;
+      if (message.channelId !== channelId) return;
+
+      const hasUrl = /https?:\/\/\S+/i.test(message.content);
+      const hasEmbed = message.embeds.length > 0;
+      const hasAttachment = message.attachments.size > 0;
+
+      if (hasUrl && !hasEmbed && !hasAttachment) {
+        const timer = setTimeout(() => flush(message), 3000);
+        pendingEmbeds.set(message.id, { timer, message });
+        return;
+      }
+
+      flush(message);
     });
+
+    client.on('messageUpdate', (_oldMsg, newMsg) => {
+      if (newMsg.author?.bot) return;
+      if (newMsg.channelId !== channelId) return;
+      if (sentIds.has(newMsg.id)) return;
+
+      if (newMsg.embeds.length > 0 || newMsg.attachments.size > 0) {
+        flush(newMsg);
+      }
+    });
+
+    // Plafond mémoire (les 250 derniers IDs suffisent pour la dédup)
+    setInterval(() => {
+      if (sentIds.size > 500) {
+        const arr = Array.from(sentIds);
+        sentIds.clear();
+        arr.slice(-250).forEach((id) => sentIds.add(id));
+      }
+    }, 60_000).unref?.();
 
     client.login(token).catch((err) => {
       clearTimeout(timer);
@@ -73,16 +155,19 @@ async function start(token, channelId, onMessage) {
   });
 }
 
-/**
- * Disconnects and destroys the bot client.
- */
 async function stop() {
-  if (client) {
-    client.removeAllListeners();
-    await client.destroy().catch(() => {});
-    client = null;
-    console.log('[Bot] Déconnecté.');
-  }
+  if (!client) return;
+  const c = client;
+  client = null;
+  try { c.removeAllListeners(); } catch (_) {}
+  try {
+    await Promise.race([
+      c.destroy(),
+      new Promise((r) => setTimeout(r, 3000))
+    ]);
+  } catch (_) {}
+  try { if (c.ws) c.ws.destroy?.({ closeCode: 1000, reset: true }); } catch (_) {}
+  console.log('[Bot] Déconnecté.');
 }
 
 module.exports = { start, stop };
